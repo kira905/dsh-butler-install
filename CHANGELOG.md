@@ -3,6 +3,35 @@
 All notable changes to this project are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/); versions follow SemVer.
 
+## [Unreleased]
+
+> 一句话：向导页的【卸载】从"这一轮装成的"改成**"现在装着的"常驻入口** ——
+> 装完了关掉 exe、再打开，页面上照样有卸载（用户报的「关掉以后再打开就没有卸载了」）。
+
+### 修了什么
+
+- **「关掉 exe 再打开就没有卸载了」**（用户反馈 2026-12-06/07，复现报告
+  `docs\复现-安装器卸载入口消失-20261213.md`）：回滚卡原来只在 `onSettled()` 里被显示，
+  而 `onSettled()` 全文件只有一个调用点、且只由"点过【确认，开始】之后才启动的轮询"触发
+  ⇒ 页面一重新加载就永不显示。**不是**"安装记录没落盘"（它每次都读盘现算）。
+- 撤回卡改为**首屏常驻**（HTML 里不再带 `hidden`，脚本初始化再 `show` 一次兜底）。
+- 动作 A 的名单来源：`state.result.installed`（"这一轮装成了什么"，只在内存）→
+  **页面显式传 `names` > 现读 `/state` 的已装项**。`state.result.installed` 只作为
+  `installedThisRound` 随回执返回做标注，**不再**决定卸谁、也不再决定入口在不在。
+- 按钮文案 `卸载这次装的` → **`卸载现在装着的`**，旁边给现读摘要「将卸载 N 项：<前 3 个>」，
+  并写明「这份名单是现在装着的，包含你自己后来另外装的；只想还原配置文件请用下面那个」。
+- `ui-page.mjs` 里那句「只还声明层…所以重开会显示"已装"」提到**卡头第一屏**（原来埋在动作 B 的次要文字里）。
+- 动作 B（只恢复配置文件到装前）**语义未变**：没有 settlement 照样拒动并说清原因。
+- 服务端 `POST /install/rollback {action:'uninstall'}` 现在接受可选 `names`（字符串数组）；
+  传了也只卸"真的还装着的"（多出来的进 `skipped`），回执带 `namesSource` / `installedNow`。
+
+### 测试
+
+- `test-ui-install.mjs` 新增一格：**新进程、从没跑过安装** ⇒ `POST /install/rollback {action:'uninstall'}`
+  的 `names` == `/state` 的已装项集合；页面首屏带得出 `rollback-card`（无 `hidden`）与「卸载现在装着的」。
+- 动作 A 的语义断言跟着改：它现在卸的是"现在装着的"全部（装前就有的那项也会被卸）——
+  这是 C 案的定义，不是回归（旧断言"装前就有的不能动"属于"只卸这一轮"的旧语义）。
+
 ## [0.3.34] - 2026-11-09
 
 > 一句话：管家面板 0.9.5 → `^0.9.6`（面板自己那句「常见原因」被修对了：`Cannot find module` 不再被说成

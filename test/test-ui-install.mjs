@@ -5,6 +5,7 @@
 //  B–C. `spawnCommand` 的 `signal` 与退出钩子用的 `killTreeSync` / `killAllRunningSync`；
 //  D–P. 八道闸逐条（令牌 / 同源 / 路由与 Allow / 两步确认 / 单飞 / 快照 / 可停）+ 进度轮询口径；
 //  Q–T. 撤回两条路（A 卸载=不覆盖文件；B 恢复声明层=先过前置核对，改过就拒动）。
+//  V. 卸载入口是常驻的：新进程、从没跑过安装也能卸"现在装着什么"（用户报的"关掉再打开就没有卸载了"）。
 //
 // 🔴 夹具专用的安全姿势：页面那条路上 `runSuite` 是**后台异步**跑的，所以假 PATH/DSH_HOME 必须
 //    在整批跑完之前一直挂着（`enterEnv`），不能像同步夹具那样用 withPath 一包就还 ——
@@ -434,8 +435,12 @@ export async function run(c) {
     c.eq(fs.existsSync(path.join(envA.home, 'butler-install', 'ui-state.json')), false, '不许把进度落盘（现象：重启后读旧状态比现跑更不准）');
 
     // ══════════════════════════════════════════════════════════
-    // Q. 撤回动作 A【卸载这次装的】
+    // Q. 撤回动作 A【卸载现在装着的】
+    //    2026-12-13 改的口径：名单 = **现在装着什么**（页面显式传 > 现读），不再是"这一轮装成了什么"。
+    //    所以"装前就有的那一项"也在名单里 —— 这是 C 案的定义（按钮旁边写着"包含你后来另装的"）。
     // ══════════════════════════════════════════════════════════
+    const stateBeforeRb = JSON.parse((await request(startedA.port, 'GET', '/state', {})).body);
+    const installedBeforeRb = stateBeforeRb.items.filter((i) => i.installed).map((i) => i.name);
     const rollbackA = await silenced(() => post(startedA, '/install/rollback', { action: 'uninstall' }));
     c.eq(rollbackA.status, 200, '动作 A：200');
     const rbA = JSON.parse(rollbackA.body);
@@ -444,11 +449,13 @@ export async function run(c) {
     c.eq(rbA.exitCode, EXIT.OK, '动作 A 的退出码 0 = 卸干净了');
     c.eq(Array.isArray(rbA.honest) && rbA.honest.length >= 2, true, '动作 A 要带"这是什么/它不做什么"的实话');
     c.eq(rbA.honest.some((h) => h.includes('不覆盖')), true, '要讲明"不覆盖任何文件"（这是它与动作 B 的关键差别）');
+    c.eq(rbA.names.slice().sort(), installedBeforeRb.slice().sort(), '🔴 名单就是"现在装着什么"（与 /state 已装项同一份）');
+    c.eq(rbA.namesSource, 'state', '没传 names ⇒ 现读（不靠"这一轮装成了什么"）');
     const profileAfterUninstall = readJson(path.join(envA.home, 'profiles', 'fixture', 'package.json'));
     c.eq(profileAfterUninstall.dependencies['@fake/plug-b'], undefined, '动作 A 之后"已装"要真的变回"未装"（依赖摘掉了）');
     c.eq((profileAfterUninstall.dsh.profile.bundles || []).includes('@fake/plug-b'), false, '组合列表也摘掉');
     c.eq(fs.existsSync(path.join(envA.npmPrefix, process.platform === 'win32' ? 'cli-a.cmd' : 'cli-a')), false, '命令行工具也要卸掉');
-    c.eq(profileAfterUninstall.dependencies['@fake/plug-a'], '^0.1.0', '只卸"这次装的"：装前就有的 plug-a 不能动');
+    c.eq(profileAfterUninstall.dependencies['@fake/plug-a'], undefined, '装前就有的 plug-a 也在"现在装着的"里 ⇒ 一起卸（C 案的定义）');
     // 动作 A 动过声明层 ⇒ "本轮收尾 sha"作废：动作 B 现在必须拒动（不假装还能撤）
     const bAfterA = await post(startedA, '/install/rollback', { action: 'restore-declarations' });
     c.eq(bAfterA.status, 412, '🔴 动作 A 之后再做动作 B ⇒ 412（基准已作废，不许盲覆盖）');
@@ -500,7 +507,7 @@ export async function run(c) {
     const afterCancel = finishedR.progress;
     c.eq(afterCancel.status, 'cancelled', '状态是 cancelled');
     c.contains(afterCancel.message, '装了一半', '🔴 不许假装干净：必须说"装了一半"');
-    c.contains(afterCancel.message, '卸载这次装的', '还要给出"接着该点哪个"');
+    c.contains(afterCancel.message, '卸载现在装着的', '还要给出"接着该点哪个"');
     c.eq(afterCancel.counts.cancelled + afterCancel.counts.fail >= 1, true, '被取消的那一项要记成 cancelled/fail（不是 ok）');
     const cancelAgain = await post(startedR, '/install/cancel', {});
     c.eq(cancelAgain.status, 409, '没有在跑的批次时 cancel ⇒ 409');
@@ -594,7 +601,7 @@ export async function run(c) {
     c.eq(doneT.progress.result.rollback.clean, true, '这一例的回滚是干净的');
     c.eq(fs.existsSync(doneT.progress.result.snapshotRoot), true, '快照目录要留着给人看');
     const rbt = await silenced(() => post(startedT, '/install/rollback', { action: 'uninstall' }));
-    c.eq(rbt.status, 200, '失败批次之后也能点【卸载这次装的】');
+    c.eq(rbt.status, 200, '失败批次之后也能点【卸载现在装着的】');
     await startedT.close();
     startedT = null;
   } finally {
@@ -611,4 +618,80 @@ export async function run(c) {
   c.eq(POST_PATHS, ['/install/preview', '/install/start', '/install/cancel', '/install/rollback'], 'POST 入口就四条（第四条是撤回，方案 §11.3 要的）');
   c.eq(MAX_BODY_BYTES <= 256 * 1024, true, '请求体上限要小（这几个接口只收一个小 JSON）');
   c.eq(UI_SERVICE_ID, 'dsh-butler-install-ui', 'service 标记是探测认人的依据，不能随便改');
+
+  // ══════════════════════════════════════════════════════════
+  // V. 卸载入口是**常驻**的：关掉再打开（新进程、从没跑过安装）照样有卸载，
+  //    而且它卸的就是"现在装着什么"
+  //    —— 用户报的「把那个 exe 关掉以后再打开就没有卸载了」的夹具版。
+  //    （复现报告：docs\复现-安装器卸载入口消失-20261213.md）
+  // ══════════════════════════════════════════════════════════
+  const envV = fixtureEnv(); // plug-a 与 cli-b 已装，plug-b 与 cli-a 待装
+  const restoreV = enterEnv(envV);
+  const restoreQuietV = enterQuiet();
+  let startedV = null;
+  try {
+    // 第一次开：确认夹具里确实有"现在装着的"项，然后关掉（等于"卸载"前那个状态）
+    startedV = await startUiServer({ options: optionsOf(envV), port: 0, onLog: () => {} });
+    const stateFirst = JSON.parse((await request(startedV.port, 'GET', '/state', {})).body);
+    const installedFirst = stateFirst.items.filter((i) => i.installed).map((i) => i.name);
+    c.eq(installedFirst.length >= 2, true, `夹具要有"现在装着的"项（实测 ${installedFirst.length} 项）`);
+    await startedV.close();
+    startedV = null;
+
+    // 第二次开：这是"关掉 exe 再打开" —— 全新进程，没跑过任何安装
+    startedV = await startUiServer({ options: optionsOf(envV), port: 0, onLog: () => {} });
+    const progress0 = JSON.parse((await request(startedV.port, 'GET', '/install/progress', {})).body);
+    c.eq(progress0.status, 'idle', '第二次开确实没跑过任何安装（进度是 idle）');
+    c.eq(progress0.result, null, '也没有任何"这一轮的结果"（旧实现下这里必然点不动）');
+
+    const pageV = await request(startedV.port, 'GET', '/', {});
+    c.eq(pageV.status, 200, '第二次开的页面读得到');
+    const cardTag = (pageV.body.match(/<section class="card" id="rollback-card"[^>]*>/) || [])[0];
+    c.eq(Boolean(cardTag), true, '页面里要有回滚卡');
+    c.eq(Boolean(cardTag) && cardTag.includes('hidden'), false, '🔴 判据 1：回滚卡不带 hidden（首屏就是显示的）');
+    c.contains(pageV.body, '卸载现在装着的', '🔴 判据 1：按钮文案是"卸载现在装着的"');
+    c.contains(pageV.body, '⚠️ 这份名单是', '要明写"名单是现在装着的（含你后来另装的）"');
+    c.contains(pageV.body, '只还声明层', '动作 B 的"只还声明层…重开仍显示已装"要摆到第一屏');
+
+    const stateV = JSON.parse((await request(startedV.port, 'GET', '/state', {})).body);
+    const installedV = stateV.items.filter((i) => i.installed).map((i) => i.name);
+    const namesAttr = (pageV.body.match(/id="rb-summary" data-names="([^"]*)"/) || [])[1];
+    const decodeEntities = (s) => String(s)
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    const namesFromPage = namesAttr ? JSON.parse(decodeEntities(namesAttr)) : null;
+    c.eq(Array.isArray(namesFromPage), true, '首屏摘要要带着名单（data-names）');
+    c.eq((namesFromPage || []).slice().sort(), installedV.slice().sort(), '🔴 判据 1：页面写的名单 == /state 的已装项（页面说几项就真卸几项）');
+    c.contains(pageV.body, `将卸载 ${installedV.length} 项`, '摘要那句话要和名单一致（"将卸载 N 项：…"）');
+
+    // 判据 2：从没跑过安装的新进程里点它 ⇒ 卸的就是"现在装着的"
+    const rbV = await silenced(() => post(startedV, '/install/rollback', { action: 'uninstall' }));
+    c.eq(rbV.status, 200, '🔴 判据 2：没跑过安装也要能卸（旧实现这里必然 400 nothing-installed）');
+    const rbVBody = JSON.parse(rbV.body);
+    c.eq(rbVBody.ok, true, '卸要真的成');
+    c.eq((rbVBody.names || []).slice().sort(), installedV.slice().sort(), '🔴 判据 2：卸的名单 == /state 的已装项集合');
+    c.eq(rbVBody.namesSource, 'state', '名单来源是现读（不是"这一轮"）');
+    c.eq(rbVBody.installedThisRound, [], '这一轮什么都没装 ⇒ installedThisRound 是空的（它只作标注，不决定入口）');
+    const stateAfterV = JSON.parse((await request(startedV.port, 'GET', '/state', {})).body);
+    c.eq(stateAfterV.items.every((i) => !i.installed), true, '卸完之后"已装"真的变回"未装"');
+
+    // 再点一次：没有装着的项时，要老实说"没得卸"，不许 500、也不许假装成功
+    const rbV2 = await silenced(() => post(startedV, '/install/rollback', { action: 'uninstall' }));
+    c.eq(rbV2.status, 400, '再点一次 ⇒ 400（现在真的没有装着的项了）');
+    c.contains(rbV2.body, 'nothing-installed', '要说清是"没得卸"，不是崩了');
+    c.contains(rbV2.body, '现在没有装着的项', '文案里不许再出现"这一轮"这种取决于内存状态的说法');
+
+    // 页面传了名单也只卸"真的还装着的"（多出来的进 skipped）
+    const rbV3 = await silenced(() => post(startedV, '/install/rollback', { action: 'uninstall', names: ['@fake/plug-a'] }));
+    c.eq(rbV3.status, 400, '传了一份过期的名单 ⇒ 400 而不是去撞不存在的项');
+    const rbV3Body = JSON.parse(rbV3.body);
+    c.eq(rbV3Body.skipped, ['@fake/plug-a'], '要如实报"你传的这个已经不在了"');
+    await startedV.close();
+    startedV = null;
+  } finally {
+    if (startedV) await startedV.close();
+    restoreQuietV();
+    restoreV();
+    envV.cleanup();
+  }
 }

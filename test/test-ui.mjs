@@ -254,7 +254,7 @@ export async function run(c) {
     c.contains(page.body, 'data-action="preview"', '要有【开始安装】按钮');
     c.contains(page.body, 'data-action="start"', '要有【确认，开始】按钮');
     c.contains(page.body, 'data-action="cancel"', '要有【取消】按钮');
-    c.contains(page.body, 'data-action="rollback-uninstall"', '撤回动作 A【卸载这次装的】要在页面上');
+    c.contains(page.body, 'data-action="rollback-uninstall"', '撤回动作 A【卸载现在装着的】要在页面上');
     c.contains(page.body, 'data-action="rollback-restore"', '撤回动作 B【只恢复配置文件到装前】要在页面上');
     c.contains(page.body, '已取消，装了一半', '🔴 取消之后必须承认"装了一半"，不许假装干净');
     c.contains(page.body, 'node_modules', '撤回 B 的文案要说清"实体还在"');
