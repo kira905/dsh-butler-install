@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/); versions follow SemVer.
 
-## [Unreleased]
+## [0.3.35] - 2026-12-15
 
 > 一句话：向导页的【卸载】从"这一轮装成的"改成**"现在装着的"常驻入口** ——
 > 装完了关掉 exe、再打开，页面上照样有卸载（用户报的「关掉以后再打开就没有卸载了」）。
