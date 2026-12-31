@@ -164,10 +164,10 @@ npx @kira905/dsh-butler-install --ui --port 45090
 
 上面那套都要敲命令。**连 PowerShell 都不想开**的话，下载一个 exe 就行：
 
-> **下载地址**：https://pan.baidu.com/s/5O3WhpI2rH044pG372T4nCQ（无需提取码；里面是个文件夹 —— **取文件名里版本号最大的那个**，现在最新是 `dsh-butler-install-0.3.34-win-x64.exe`，约 89 MB · 93,187,072 B）
+> **下载地址（推荐 · GitHub Releases）**：<https://github.com/kira905/dsh-butler-install/releases/latest>
+> （当前最新：**`dsh-butler-install-0.3.35-win-x64.exe`**，91,382,784 B，SHA256：`002fc50d6c64ee404a2379449bd10d4650de8381cb67dbafd22fb5fffb1d48b6`）
 >
-> 说明：**网盘上现在最新的就是 0.3.34 这一版**。文件夹里还留着 0.3.32 / 0.3.33 这些老版，**别下老的** —— 认文件名里的版本号。比它新的版本会先在仓里出（`npm run build:exe`），
-> 重新上传网盘之后这里才会跟着更新 —— 文件名里的版本号要是没变，就说明网盘上还没更新的。
+> 说明：此后新版 exe 统一发在 GitHub Releases（`/releases/latest` 自动指向最新版，正文附 SHA256 校验值）；旧版网盘目录（止于 0.3.34）不再同步更新。
 
 用法就三步：
 
@@ -216,7 +216,7 @@ npm run build:exe           # → dist/dsh-butler-install-<版本>-win-x64.exe
 
 实现是三步（`scripts/build-exe.mjs`，改路线前先看每步的注释）：esbuild 打单文件 CJS →
 `node --experimental-sea-config` 生成 blob → 复制本机 `node.exe` + postject 注入。
-`dist/` 在 `.gitignore` 里：exe 走网盘分发，进 git 只会把仓撑爆。
+`dist/` 在 `.gitignore` 里：exe 走 GitHub Releases 分发，进 git 只会把仓撑爆。
 
 > 这一版**不改** npm 包的行为：`dsh-butler-install`、`--ui`、`--apply`、退出码、参数一个都没动。
 > 会敲命令的人继续用上面那些；exe 只是同一套东西的"双击壳"。
